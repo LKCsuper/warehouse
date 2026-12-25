@@ -13,7 +13,7 @@
     "allowlist": {
       "all": false,
       "fs": {
-        "all": true,
+        "all": false,
         "readFile": true,
         "writeFile": true,
         "createDir": true,
@@ -67,7 +67,7 @@
       }
     },
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; img-src 'self' asset: https: http: blob: data:; connect-src 'self' https: http: ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'"
     },
     "updater": {
       "active": false

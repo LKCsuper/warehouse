@@ -56,7 +56,6 @@ body {
 .app.dark-theme .detail-note,
 .app.dark-theme .detail-stock-panel,
 .app.dark-theme .stock-modal-summary,
-.app.dark-theme .cloud-note,
 .app.dark-theme .activity-list li,
 .app.dark-theme .detail-log-panel li {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.015)), var(--surface);
@@ -612,11 +611,6 @@ button,
 .category-list li .delete-btn:hover {
   background: #fff1f1;
   color: var(--danger);
-}
-
-.item-order-actions {
-  display: flex;
-  align-items: center;
 }
 
 .add-category-btn {
@@ -1749,31 +1743,6 @@ button,
 
 .delete-link:hover {
   color: #b42318;
-}
-
-.cloud-note {
-  display: grid;
-  gap: 0.55rem;
-  margin-top: 0.4rem;
-  padding: 0.8rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-muted);
-}
-
-.cloud-note strong {
-  font-size: var(--font-small);
-}
-
-.cloud-note code {
-  display: block;
-  max-height: 220px;
-  overflow-x: auto;
-  overflow-y: auto;
-  color: var(--text-soft);
-  font-size: 0.78rem;
-  line-height: 1.6;
-  white-space: pre;
 }
 
 .cloud-check-result {
