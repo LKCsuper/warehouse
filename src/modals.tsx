@@ -86,7 +86,11 @@ export function NamePromptModal({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" onClick={(event) => event.stopPropagation()}>
+      <div className="modal modal-sm" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="icon-close modal-close" onClick={onClose} aria-label="关闭">
+          ×
+        </button>
+        <span className="modal-kicker">NAME</span>
         <h2>{title}</h2>
         <form
           onSubmit={(event) => {
@@ -217,9 +221,14 @@ export function MaterialFormModal({
   return (
     <>
       <div className="modal-overlay">
-        <div className="modal" onClick={(event) => event.stopPropagation()}>
+        <div className="modal material-form-modal" onClick={(event) => event.stopPropagation()}>
+          <button type="button" className="icon-close modal-close" onClick={onClose} aria-label="关闭">
+            ×
+          </button>
+          <span className="modal-kicker">{editingMaterial ? 'EDIT MATERIAL' : 'NEW MATERIAL'}</span>
           <h2>{editingMaterial ? '编辑物料' : '添加物料'}</h2>
           <form onSubmit={(event) => void handleSubmit(event)}>
+            <div className="form-section-title">基础信息</div>
             <div className="form-row">
               <div className="form-group">
                 <label>名称 *</label>
@@ -265,6 +274,20 @@ export function MaterialFormModal({
                   placeholder="例如：0603 / SOT-23 / QFN32"
                 />
               </div>
+            </div>
+
+            <div className="form-group">
+              <label>关键参数</label>
+              <input
+                type="text"
+                value={formData.parameters}
+                onChange={(event) => setFormData({ ...formData, parameters: event.target.value })}
+                placeholder="例如：10K 1% / 3.3V LDO / I2C 温湿度"
+              />
+            </div>
+
+            <div className="form-section-title">库存与位置</div>
+            <div className="form-row">
               <div className="form-group">
                 <label>数量</label>
                 <input
@@ -293,63 +316,6 @@ export function MaterialFormModal({
                   }
                 />
               </div>
-            </div>
-
-            <div className="form-group">
-              <label>关键参数</label>
-              <input
-                type="text"
-                value={formData.parameters}
-                onChange={(event) => setFormData({ ...formData, parameters: event.target.value })}
-                placeholder="例如：10K 1% / 3.3V LDO / I2C 温湿度"
-              />
-            </div>
-
-            <div className="form-row">
-              <div className="form-group">
-                <label>供应商</label>
-                <input
-                  type="text"
-                  value={formData.supplier}
-                  onChange={(event) => setFormData({ ...formData, supplier: event.target.value })}
-                  placeholder="例如：立创商城 / DigiKey / Mouser"
-                />
-              </div>
-              <div className="form-group">
-                <label>购买价格</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={formData.purchase_price}
-                  onChange={(event) =>
-                    setFormData({
-                      ...formData,
-                      purchase_price: Number.parseFloat(event.target.value) || 0,
-                    })
-                  }
-                  placeholder="0.00"
-                />
-              </div>
-              <div className="form-group">
-                <label>购买链接</label>
-                <input
-                  type="url"
-                  value={formData.purchase_url}
-                  onChange={(event) => setFormData({ ...formData, purchase_url: event.target.value })}
-                  placeholder="https://..."
-                />
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label>规格书链接</label>
-              <input
-                type="url"
-                value={formData.datasheet_url}
-                onChange={(event) => setFormData({ ...formData, datasheet_url: event.target.value })}
-                placeholder="https://..."
-              />
             </div>
 
             <div className="form-group">
@@ -421,6 +387,57 @@ export function MaterialFormModal({
               </div>
             </div>
 
+            <div className="form-section-title">采购与资料</div>
+            <div className="form-row">
+              <div className="form-group">
+                <label>供应商</label>
+                <input
+                  type="text"
+                  value={formData.supplier}
+                  onChange={(event) => setFormData({ ...formData, supplier: event.target.value })}
+                  placeholder="例如：立创商城 / DigiKey / Mouser"
+                />
+              </div>
+              <div className="form-group">
+                <label>购买价格</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={formData.purchase_price}
+                  onChange={(event) =>
+                    setFormData({
+                      ...formData,
+                      purchase_price: Number.parseFloat(event.target.value) || 0,
+                    })
+                  }
+                  placeholder="0.00"
+                />
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="form-group">
+                <label>购买链接</label>
+                <input
+                  type="url"
+                  value={formData.purchase_url}
+                  onChange={(event) => setFormData({ ...formData, purchase_url: event.target.value })}
+                  placeholder="https://..."
+                />
+              </div>
+              <div className="form-group">
+                <label>规格书链接</label>
+                <input
+                  type="url"
+                  value={formData.datasheet_url}
+                  onChange={(event) => setFormData({ ...formData, datasheet_url: event.target.value })}
+                  placeholder="https://..."
+                />
+              </div>
+            </div>
+
+            <div className="form-section-title">图片与备注</div>
             <div className="form-group">
               <label>器件图片</label>
               <div className="image-upload-row">
@@ -536,32 +553,89 @@ export function StockModal({
   onSubmit: (material: Material, mode: StockMode, quantity: number) => Promise<void>;
 }) {
   const [quantity, setQuantity] = useState(mode === 'set' ? material.quantity : 1);
+  const numericQuantity = Math.max(0, Number(quantity) || 0);
+  const nextQuantity =
+    mode === 'in'
+      ? material.quantity + numericQuantity
+      : mode === 'out'
+        ? Math.max(0, material.quantity - numericQuantity)
+        : numericQuantity;
+  const nextIsLow = nextQuantity > 0 && isLowStock({ ...material, quantity: nextQuantity });
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal stock-modal" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="icon-close modal-close" onClick={onClose} aria-label="关闭">
+          ×
+        </button>
+        <span className="modal-kicker">STOCK ADJUST</span>
         <h2>{getStockModalTitle(mode)}</h2>
+        <p className="stock-material-name">{material.name}</p>
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void onSubmit(material, mode, Math.max(0, Number(quantity) || 0));
+            void onSubmit(material, mode, numericQuantity);
           }}
         >
-          <div className="stock-modal-summary">
-            <strong>{material.name}</strong>
-            <span>当前库存：{material.quantity}</span>
+          <div className="stock-preview" aria-live="polite">
+            <div>
+              <span>当前库存</span>
+              <strong>{material.quantity}</strong>
+            </div>
+            <span className="stock-preview-arrow" aria-hidden="true">
+              →
+            </span>
+            <div>
+              <span>{mode === 'set' ? '目标库存' : '调整后'}</span>
+              <strong
+                className={nextQuantity === 0 ? 'is-zero' : nextIsLow ? 'is-low' : ''}
+              >
+                {nextQuantity}
+              </strong>
+            </div>
           </div>
 
           <div className="form-group">
-            <label>{mode === 'set' ? '目标库存' : '数量'}</label>
-            <input
-              type="number"
-              min="0"
-              value={quantity}
-              onChange={(event) => setQuantity(Number.parseInt(event.target.value, 10) || 0)}
-              autoFocus
-            />
+            <label>{mode === 'set' ? '目标库存' : '调整数量'}</label>
+            <div className="quantity-stepper">
+              <button
+                type="button"
+                onClick={() => setQuantity(Math.max(0, numericQuantity - 1))}
+                aria-label="减少数量"
+              >
+                −
+              </button>
+              <input
+                type="number"
+                min="0"
+                value={quantity}
+                onChange={(event) => setQuantity(Number.parseInt(event.target.value, 10) || 0)}
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={() => setQuantity(numericQuantity + 1)}
+                aria-label="增加数量"
+              >
+                +
+              </button>
+            </div>
           </div>
+
+          {mode !== 'set' ? (
+            <div className="stock-presets" aria-label="快捷数量">
+              {[1, 5, 10, 50].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={numericQuantity === value ? 'active' : ''}
+                  onClick={() => setQuantity(value)}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           <div className="modal-actions">
             <button type="button" className="cancel" onClick={onClose}>
@@ -671,6 +745,10 @@ export function CloudSetupModal({
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal cloud-setup-modal" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="icon-close modal-close" onClick={onClose} aria-label="关闭">
+          ×
+        </button>
+        <span className="modal-kicker">OBS BACKUP</span>
         <h2>云端备份设置</h2>
         <form onSubmit={handleSave}>
           <div className="setup-steps">
@@ -797,6 +875,7 @@ export function MaterialDetailModal({
       <div className="modal detail-modal" onClick={(event) => event.stopPropagation()}>
         <div className="detail-header">
           <div>
+            <span className="modal-kicker">MATERIAL DETAIL</span>
             <h2>{material.name}</h2>
             <div className="detail-badges">
               {material.quantity === 0 ? <span className="stock-badge danger">缺货</span> : null}

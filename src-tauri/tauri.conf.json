@@ -75,10 +75,10 @@
     "windows": [
       {
         "fullscreen": false,
-        "height": 600,
+        "height": 820,
         "resizable": true,
         "title": "物料仓库管理",
-        "width": 800
+        "width": 1280
       }
     ]
   }
