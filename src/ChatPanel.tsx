@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { chatWithAi, getAiConfig } from './ai.ts';
-import type { ChatMessage } from './ai.ts';
+import { chatWithAi, fetchAvailableModels, getAiConfig, saveAiConfig } from './ai.ts';
+import type { AiModelInfo, ChatMessage } from './ai.ts';
 
 const STORAGE_KEY = 'ai_chat_history';
 
@@ -46,8 +46,36 @@ export function ChatPanel({
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState('');
+  const [models, setModels] = useState<AiModelInfo[]>([]);
+  const [model, setModel] = useState(() => getAiConfig().model);
+  const [isLoadingModels, setIsLoadingModels] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const configured = getAiConfig().isConfigured;
+
+  useEffect(() => {
+    if (!configured) return;
+    let cancelled = false;
+    setIsLoadingModels(true);
+    fetchAvailableModels()
+      .then((list) => {
+        if (!cancelled) setModels(list);
+      })
+      .catch(() => {
+        // 拉取失败时保留手填的模型名
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingModels(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [configured]);
+
+  function handleModelChange(nextModel: string) {
+    setModel(nextModel);
+    const config = getAiConfig();
+    saveAiConfig({ apiKey: config.apiKey, baseUrl: config.baseUrl, model: nextModel });
+  }
 
   useEffect(() => {
     try {
@@ -131,6 +159,36 @@ export function ChatPanel({
             </button>
           </div>
         </header>
+
+        {configured ? (
+          <div className="chat-model-bar">
+            <span className="chat-model-label">模型</span>
+            {models.length > 0 ? (
+              <select
+                value={model}
+                onChange={(event) => handleModelChange(event.target.value)}
+                aria-label="切换模型"
+              >
+                {!models.some((item) => item.id === model) && model ? (
+                  <option value={model}>{model}</option>
+                ) : null}
+                {models.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.id}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={model}
+                onChange={(event) => handleModelChange(event.target.value)}
+                placeholder={isLoadingModels ? '正在获取模型…' : '模型名'}
+                aria-label="模型名"
+              />
+            )}
+          </div>
+        ) : null}
 
         <div className="chat-messages" ref={scrollRef}>
           {messages.map((message, index) => (

@@ -4030,3 +4030,31 @@ kbd {
   font-size: 0.78rem;
   line-height: 1.5;
 }
+
+/* ---- 聊天面板：模型选择 ---- */
+.chat-model-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.chat-model-label {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: 0.72rem;
+}
+
+.chat-model-bar select,
+.chat-model-bar input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 0.4rem;
+  border-radius: 7px;
+  font-size: 0.74rem;
+  background: var(--surface);
+}
