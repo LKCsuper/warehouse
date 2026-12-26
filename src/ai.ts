@@ -222,15 +222,51 @@ export async function chatWithAi(messages: ChatMessage[], inventoryContext: stri
   return data?.choices?.[0]?.message?.content ?? '（AI 没有返回内容）';
 }
 
-export async function testAiConnection(): Promise<string> {
+export interface AiModelInfo {
+  id: string;
+  ownedBy: string;
+}
+
+/** 拉取 OpenAI 兼容接口的模型列表；可传入未保存的表单值做预检。 */
+export async function fetchAvailableModels(override?: {
+  apiKey?: string;
+  baseUrl?: string;
+}): Promise<AiModelInfo[]> {
   const config = getAiConfig();
-  if (!config.isConfigured) throw new Error('请先填写 API Key。');
-  const response = await fetch(`${config.baseUrl}/models`, {
-    headers: { Authorization: `Bearer ${config.apiKey}` },
-  });
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`连接失败（${response.status}）：${text.slice(0, 160)}`);
+  const apiKey = (override?.apiKey ?? config.apiKey).trim();
+  const baseUrl = normalizeAiBaseUrl(override?.baseUrl ?? config.baseUrl);
+  if (!apiKey) throw new Error('请先填写 API Key。');
+  if (!baseUrl) throw new Error('请先填写接口地址。');
+
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+  } catch {
+    throw new Error('无法连接接口地址，请检查地址是否正确、服务是否已启动、CORS 是否允许当前页面。');
   }
-  return '连接成功，AI 配置可用。';
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw new Error(`获取模型失败（${response.status}）：${text.slice(0, 160) || response.statusText}`);
+  }
+
+  const data = await response.json();
+  const list = Array.isArray(data?.data) ? data.data : [];
+  return list
+    .map((item: Record<string, unknown>) => ({
+      id: typeof item.id === 'string' ? item.id : '',
+      ownedBy: typeof item.owned_by === 'string' ? item.owned_by : '',
+    }))
+    .filter((item: AiModelInfo) => Boolean(item.id))
+    .sort((a: AiModelInfo, b: AiModelInfo) => a.id.localeCompare(b.id));
+}
+
+export async function testAiConnection(): Promise<string> {
+  const models = await fetchAvailableModels();
+  if (models.length === 0) {
+    return '连接成功，但该接口没有返回任何模型，请手动填写模型名。';
+  }
+  return `连接成功，可用模型 ${models.length} 个。`;
 }

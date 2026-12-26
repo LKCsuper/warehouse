@@ -3995,3 +3995,38 @@ kbd {
   background: var(--surface-muted);
   color: var(--text);
 }
+
+/* ---- AI 设置：模型选择 ---- */
+.ai-model-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.ai-model-row select,
+.ai-model-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-model-row .secondary-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.ai-hint {
+  display: block;
+  margin-top: 0.3rem;
+  color: var(--text-faint);
+  font-size: 0.72rem;
+}
+
+.ai-message {
+  margin: 0.6rem 0 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
