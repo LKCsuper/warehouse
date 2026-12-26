@@ -23,6 +23,9 @@ import {
   NamePromptModal,
   StockModal,
 } from './modals.tsx';
+import { OrderImportModal } from './OrderImportModal.tsx';
+import { AiSetupModal } from './AiSetupModal.tsx';
+import { ChatPanel } from './ChatPanel.tsx';
 import {
   copySnapshotImagesToObs,
   downloadSnapshotFromObs,
@@ -52,6 +55,8 @@ import {
   withTimeout,
   writeLocalBackup,
 } from './storage.ts';
+import { groupCategories, subCategoryLabel } from './categoryTree.ts';
+import type { OrderImportCandidate } from './orderImport.ts';
 import {
   CLOUD_INITIAL_SYNC_TIMEOUT_MS,
   DEFAULT_CATEGORIES,
@@ -79,6 +84,7 @@ type IconName =
   | 'arrowDown'
   | 'arrowUp'
   | 'box'
+  | 'chat'
   | 'chevronRight'
   | 'clock'
   | 'cloud'
@@ -120,6 +126,12 @@ const ICON_CONTENT: Record<IconName, ReactNode> = {
       <path d="m21 8-9-5-9 5 9 5 9-5Z" />
       <path d="m3 8 9 5 9-5v8l-9 5-9-5V8Z" />
       <path d="M12 13v8" />
+    </>
+  ),
+  chat: (
+    <>
+      <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-2.9-.4-4.1-1.1L3 20l1.1-5.4A8.5 8.5 0 1 1 21 11.5Z" />
+      <path d="M8 10h8M8 13h5" />
     </>
   ),
   chevronRight: <path d="m9 18 6-6-6-6" />,
@@ -443,6 +455,9 @@ interface MaterialModalState {
   initialData: MaterialFormData;
 }
 
+const TABLE_PAGE_SIZE = 120;
+const CARD_PAGE_SIZE = 96;
+
 function App() {
   const [materials, setMaterials] = useState<Material[]>([]);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
@@ -463,6 +478,8 @@ function App() {
     getObsConfig().isConfigured ? 'OBS JSON 备份已配置' : '未配置 OBS 云端备份',
   );
   const [isCloudModalOpen, setIsCloudModalOpen] = useState(false);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'card' | 'table'>(() =>
     localStorage.getItem(STORAGE_KEYS.viewMode) === 'table' ? 'table' : 'card',
   );
@@ -474,6 +491,10 @@ function App() {
   const [previewImageUrl, setPreviewImageUrl] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isBackupDrawerOpen, setIsBackupDrawerOpen] = useState(false);
+  const [isOrderImportOpen, setIsOrderImportOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [tablePage, setTablePage] = useState(1);
+  const [cardPage, setCardPage] = useState(1);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -868,6 +889,55 @@ function App() {
     await persistSnapshot(createSnapshot(nextMaterials, nextCategories, current.locations, nextLogs, current.projects));
   }
 
+  async function handleCategoryGroupRename(groupKey: string) {
+    if (!groupKey) {
+      alert('“未分组”没有大类名，请直接重命名子类。');
+      return;
+    }
+
+    const nextName = prompt('修改大类名称', groupKey)?.trim();
+    if (!nextName || nextName === groupKey) return;
+
+    const current = snapshotRef.current;
+    const spacedPrefix = `${groupKey} /`;
+    const tightPrefix = `${groupKey}/`;
+    const isInGroup = (category: string) =>
+      category === groupKey || category.startsWith(spacedPrefix) || category.startsWith(tightPrefix);
+    const renameCategory = (category: string) => {
+      if (category === groupKey) return nextName;
+      if (category.startsWith(spacedPrefix)) return `${nextName} /${category.slice(spacedPrefix.length)}`;
+      if (category.startsWith(tightPrefix)) return `${nextName}/${category.slice(tightPrefix.length)}`;
+      return category;
+    };
+
+    const nextCategories = current.categories.map(renameCategory);
+    if (new Set(nextCategories).size !== nextCategories.length) {
+      alert('新的大类名称会与现有分类冲突，请换一个名称。');
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const nextMaterials = current.materials.map((item) =>
+      isInGroup(item.category) ? { ...item, category: renameCategory(item.category), updated_at: now } : item,
+    );
+    const nextLogs = [
+      {
+        id: nextUniqueId(),
+        material_id: 0,
+        material_name: '分类管理',
+        action: '重命名大类',
+        detail: `${groupKey} -> ${nextName}`,
+        created_at: now,
+      },
+      ...current.operation_logs,
+    ].slice(0, MAX_OPERATION_LOGS);
+
+    if (selectedCategory !== '全部' && isInGroup(selectedCategory)) {
+      setSelectedCategory(renameCategory(selectedCategory));
+    }
+    await persistSnapshot(createSnapshot(nextMaterials, nextCategories, current.locations, nextLogs, current.projects));
+  }
+
   async function handleLocationDelete(location: string) {
     const current = snapshotRef.current;
     const count = current.materials.filter((item) => item.location === location).length;
@@ -1005,6 +1075,62 @@ function App() {
     }
   }
 
+  async function handleOrderImport(items: OrderImportCandidate[]) {
+    const current = snapshotRef.current;
+    const existingKeys = new Set(current.materials.map((item) => `${item.name}|${item.model}`));
+    const now = new Date().toISOString();
+    const newMaterials: Material[] = [];
+    const nextCategories = new Set(current.categories);
+    let skippedExists = 0;
+
+    for (const item of items) {
+      const key = `${item.name}|${item.model}`;
+      if (existingKeys.has(key)) {
+        skippedExists += 1;
+        continue;
+      }
+      nextCategories.add(item.category);
+      newMaterials.push({
+        id: nextUniqueId(),
+        name: item.name,
+        model: item.model,
+        category: item.category,
+        package: item.package ?? '',
+        parameters: item.parameters || item.spec,
+        supplier: item.supplier || item.shops[0] || '',
+        purchase_price: item.unitPrice,
+        purchase_url: item.urls[0] ?? '',
+        datasheet_url: '',
+        photo_url: '',
+        project: '',
+        description: `订单导入：${item.orderSns.join('、')}`.slice(0, 200),
+        quantity: item.quantity,
+        low_stock_threshold: 0,
+        location: '',
+        created_at: item.latestDate ? `${item.latestDate}T00:00:00.000Z` : now,
+        updated_at: now,
+      });
+    }
+
+    const importLogs: OperationLog[] = newMaterials.map((material) => ({
+      id: nextUniqueId(),
+      material_id: material.id,
+      material_name: material.name,
+      action: '新增',
+      detail: '订单导入',
+      created_at: now,
+    }));
+    const nextLogs = [...importLogs, ...current.operation_logs].slice(0, MAX_OPERATION_LOGS);
+    const nextMaterials = [...current.materials, ...newMaterials];
+    const nextCategoriesList = Array.from(nextCategories);
+
+    await persistSnapshot(
+      createSnapshot(nextMaterials, nextCategoriesList, current.locations, nextLogs, current.projects),
+    );
+    setIsOrderImportOpen(false);
+    alert(`已导入 ${newMaterials.length} 项${skippedExists ? `，跳过已存在 ${skippedExists} 项` : ''}。`);
+  }
+
   async function handleUploadCloudBackup() {
     if (!getObsConfig().isConfigured) {
       setIsCloudModalOpen(true);
@@ -1105,6 +1231,8 @@ function App() {
     setSelectedCategory('全部');
   }
 
+  const categoryGroups = useMemo(() => groupCategories(categories), [categories]);
+
   const stats = useMemo(() => {
     let totalQuantity = 0;
     let outOfStockCount = 0;
@@ -1146,6 +1274,26 @@ function App() {
     };
   }, [materials]);
 
+  const inventoryContext = useMemo(() => {
+    const lines = [
+      `物料条目总数：${materials.length} 条`,
+      `库存总数量：${stats.totalQuantity} 个`,
+      `缺货（数量为0）：${stats.outOfStockCount} 条；低库存：${stats.lowStockCount} 条`,
+      `未设置位置：${stats.unsetLocationCount} 条`,
+    ];
+    const top = Object.entries(stats.categoryCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([category, count]) => `${subCategoryLabel(category)} ${count} 条`);
+    lines.push(`分类数量（前 12）：${top.join('、')}`);
+    const empty = materials
+      .filter((item) => item.quantity === 0)
+      .slice(0, 20)
+      .map((item) => item.name);
+    if (empty.length) lines.push(`缺货示例：${empty.join('、')}`);
+    return lines.join('\n');
+  }, [materials, stats]);
+
   const filteredMaterials = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return materials.filter((item) => {
@@ -1171,6 +1319,25 @@ function App() {
       );
     });
   }, [materials, selectedCategory, quickFilter, searchQuery]);
+
+  useEffect(() => {
+    setTablePage(1);
+    setCardPage(1);
+  }, [selectedCategory, quickFilter, searchQuery]);
+
+  const tableTotalPages = Math.max(1, Math.ceil(filteredMaterials.length / TABLE_PAGE_SIZE));
+  const tablePageStart = (Math.min(tablePage, tableTotalPages) - 1) * TABLE_PAGE_SIZE;
+  const pagedTableMaterials = useMemo(
+    () => filteredMaterials.slice(tablePageStart, tablePageStart + TABLE_PAGE_SIZE),
+    [filteredMaterials, tablePageStart],
+  );
+
+  const cardTotalPages = Math.max(1, Math.ceil(filteredMaterials.length / CARD_PAGE_SIZE));
+  const cardPageStart = (Math.min(cardPage, cardTotalPages) - 1) * CARD_PAGE_SIZE;
+  const pagedCardMaterials = useMemo(
+    () => filteredMaterials.slice(cardPageStart, cardPageStart + CARD_PAGE_SIZE),
+    [filteredMaterials, cardPageStart],
+  );
 
   const detailMaterial = useMemo(
     () => (detailMaterialId ? materials.find((item) => item.id === detailMaterialId) ?? null : null),
@@ -1233,37 +1400,76 @@ function App() {
                 <Icon name="plus" size={14} />
               </button>
             </div>
-            <ul className="nav-list">
-              <li
-                className={`nav-item nav-item-all ${selectedCategory === '全部' ? 'active' : ''}`}
-                onClick={() => chooseCategory('全部')}
-                title="查看全部物料"
-              >
-                <span className="nav-item-label">全部物料</span>
-                <em className="nav-count">{materials.length}</em>
-              </li>
-              <DndContext
-                sensors={sortableSensors}
-                collisionDetection={closestCenter}
-                onDragEnd={(event) => void handleCategorySortEnd(event)}
-              >
-                <SortableContext items={categories} strategy={verticalListSortingStrategy}>
-                  {categories.map((category) => (
-                    <SortableSidebarItem
-                      key={category}
-                      id={category}
-                      label={category}
-                      count={stats.categoryCounts[category] ?? 0}
-                      isActive={selectedCategory === category}
-                      deleteTitle="删除分类"
-                      onClick={() => chooseCategory(category)}
-                      onRename={() => void handleCategoryRename(category)}
-                      onDelete={() => void handleCategoryDelete(category)}
-                    />
-                  ))}
-                </SortableContext>
-              </DndContext>
-            </ul>
+            <DndContext
+              sensors={sortableSensors}
+              collisionDetection={closestCenter}
+              onDragEnd={(event) => void handleCategorySortEnd(event)}
+            >
+              <ul className="nav-list">
+                <li
+                  className={`nav-item nav-item-all ${selectedCategory === '全部' ? 'active' : ''}`}
+                  onClick={() => chooseCategory('全部')}
+                  title="查看全部物料"
+                >
+                  <span className="nav-item-label">全部物料</span>
+                  <em className="nav-count">{materials.length}</em>
+                </li>
+              </ul>
+              {categoryGroups.map((group) => {
+                const groupKey = group.key || '__ungrouped';
+                const collapsed = collapsedGroups[group.key] === true;
+                const groupCount = group.items.reduce(
+                  (sum, category) => sum + (stats.categoryCounts[category] ?? 0),
+                  0,
+                );
+                return (
+                  <div key={groupKey} className="nav-group">
+                    <button
+                      type="button"
+                      className="nav-group-head"
+                      onClick={() =>
+                        setCollapsedGroups((prev) => ({ ...prev, [group.key]: !prev[group.key] }))
+                      }
+                      onDoubleClick={(event) => {
+                        event.stopPropagation();
+                        void handleCategoryGroupRename(group.key);
+                      }}
+                      aria-expanded={!collapsed}
+                      title={
+                        group.key ? `${collapsed ? '展开' : '折叠'}分类（双击重命名）` : '折叠分类'
+                      }
+                    >
+                      <Icon
+                        name="chevronRight"
+                        size={14}
+                        className={`nav-group-caret ${collapsed ? '' : 'open'}`}
+                      />
+                      <span className="nav-group-label">{group.key || '未分组'}</span>
+                      <em className="nav-count">{groupCount}</em>
+                    </button>
+                    <div className={`nav-group-body ${collapsed ? 'collapsed' : ''}`}>
+                      <SortableContext items={group.items} strategy={verticalListSortingStrategy}>
+                        <ul className="nav-list nav-group-list">
+                          {group.items.map((category) => (
+                            <SortableSidebarItem
+                              key={category}
+                              id={category}
+                              label={subCategoryLabel(category)}
+                              count={stats.categoryCounts[category] ?? 0}
+                              isActive={selectedCategory === category}
+                              deleteTitle="删除分类"
+                              onClick={() => chooseCategory(category)}
+                              onRename={() => void handleCategoryRename(category)}
+                              onDelete={() => void handleCategoryDelete(category)}
+                            />
+                          ))}
+                        </ul>
+                      </SortableContext>
+                    </div>
+                  </div>
+                );
+              })}
+            </DndContext>
           </section>
 
           <section className="nav-section">
@@ -1406,6 +1612,15 @@ function App() {
               >
                 <Icon name="upload" size={16} />
                 <span>导入</span>
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setIsOrderImportOpen(true)}
+                title="导入淘宝 / 拼多多订单，自动筛选器件入库"
+              >
+                <Icon name="rows" size={16} />
+                <span>导入订单</span>
               </button>
               <button
                 type="button"
@@ -1606,8 +1821,10 @@ function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredMaterials.map((material, visibleIndex) => (
-                      <tr
+                    {pagedTableMaterials.map((material, localIndex) => {
+                        const visibleIndex = tablePageStart + localIndex;
+                        return (
+                          <tr
                         key={material.id}
                         className={
                           material.quantity === 0 ? 'is-empty' : isLowStock(material) ? 'is-low' : ''
@@ -1675,10 +1892,14 @@ function App() {
                               void updateMaterialField(material, 'category', event.target.value)
                             }
                           >
-                            {categories.map((category) => (
-                              <option key={category} value={category}>
-                                {category}
-                              </option>
+                            {categoryGroups.map((group) => (
+                              <optgroup key={group.key || '__ungrouped'} label={group.key || '未分组'}>
+                                {group.items.map((category) => (
+                                  <option key={category} value={category}>
+                                    {subCategoryLabel(category)}
+                                  </option>
+                                ))}
+                              </optgroup>
                             ))}
                           </select>
                         </td>
@@ -1829,13 +2050,40 @@ function App() {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                        );
+                      })}
                   </tbody>
                 </table>
+                {tableTotalPages > 1 ? (
+                  <div className="table-pagination">
+                    <button
+                      type="button"
+                      className="secondary-button pagination-btn"
+                      onClick={() => setTablePage((page) => Math.max(1, page - 1))}
+                      disabled={tablePage <= 1}
+                    >
+                      上一页
+                    </button>
+                    <span className="pagination-info">
+                      第 {Math.min(tablePage, tableTotalPages)} / {tableTotalPages} 页 · 共{' '}
+                      {filteredMaterials.length} 条
+                    </span>
+                    <button
+                      type="button"
+                      className="secondary-button pagination-btn"
+                      onClick={() => setTablePage((page) => Math.min(tableTotalPages, page + 1))}
+                      disabled={tablePage >= tableTotalPages}
+                    >
+                      下一页
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ) : (
               <div className="material-list">
-                {filteredMaterials.map((material, visibleIndex) => (
+                {pagedCardMaterials.map((material, cardIndex) => {
+                    const visibleIndex = cardPageStart + cardIndex;
+                    return (
                   <div
                     key={material.id}
                     className={`material-item ${
@@ -1915,10 +2163,14 @@ function App() {
                                 void updateMaterialField(material, 'category', event.target.value)
                               }
                             >
-                              {categories.map((category) => (
-                                <option key={category} value={category}>
-                                  {category}
-                                </option>
+                              {categoryGroups.map((group) => (
+                                <optgroup key={group.key || '__ungrouped'} label={group.key || '未分组'}>
+                                  {group.items.map((category) => (
+                                    <option key={category} value={category}>
+                                      {subCategoryLabel(category)}
+                                    </option>
+                                  ))}
+                                </optgroup>
                               ))}
                             </select>
                           </label>
@@ -2056,7 +2308,33 @@ function App() {
                       />
                     </div>
                   </div>
-                ))}
+                    );
+                  })}
+
+                {cardTotalPages > 1 ? (
+                  <div className="table-pagination">
+                    <button
+                      type="button"
+                      className="secondary-button pagination-btn"
+                      onClick={() => setCardPage((page) => Math.max(1, page - 1))}
+                      disabled={cardPage <= 1}
+                    >
+                      上一页
+                    </button>
+                    <span className="pagination-info">
+                      第 {Math.min(cardPage, cardTotalPages)} / {cardTotalPages} 页 · 共{' '}
+                      {filteredMaterials.length} 条
+                    </span>
+                    <button
+                      type="button"
+                      className="secondary-button pagination-btn"
+                      onClick={() => setCardPage((page) => Math.min(cardTotalPages, page + 1))}
+                      disabled={cardPage >= cardTotalPages}
+                    >
+                      下一页
+                    </button>
+                  </div>
+                ) : null}
               </div>
             )}
           </main>
@@ -2159,11 +2437,49 @@ function App() {
         />
       ) : null}
 
+      {isAiModalOpen ? (
+        <AiSetupModal
+          onClose={() => setIsAiModalOpen(false)}
+          onSaved={() => setIsAiModalOpen(false)}
+          onCleared={() => setIsAiModalOpen(false)}
+        />
+      ) : null}
+
+      {isChatOpen ? (
+        <ChatPanel
+          inventoryContext={inventoryContext}
+          onClose={() => setIsChatOpen(false)}
+          onNeedSetup={() => {
+            setIsChatOpen(false);
+            setIsAiModalOpen(true);
+          }}
+        />
+      ) : null}
+
+      <button
+        type="button"
+        className="chat-fab"
+        onClick={() => setIsChatOpen(true)}
+        title="打开 AI 助手"
+        aria-label="打开 AI 助手"
+      >
+        <Icon name="chat" size={22} />
+      </button>
+
+      {isOrderImportOpen ? (
+        <OrderImportModal
+          materials={materials}
+          categories={categories}
+          onClose={() => setIsOrderImportOpen(false)}
+          onImport={(items) => handleOrderImport(items)}
+        />
+      ) : null}
+
       {sidebarPrompt === 'category' ? (
         <NamePromptModal
           title="新增分类"
           label="分类名称 *"
-          placeholder="例如：电源模块"
+          placeholder="例如：模块 / 电源模块"
           existingValues={categories}
           duplicateMessage="这个分类已经存在。"
           onClose={() => setSidebarPrompt(null)}
@@ -2313,6 +2629,18 @@ function App() {
                   >
                     <Icon name="settings" size={15} />
                     云端设置
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      setIsBackupDrawerOpen(false);
+                      setIsAiModalOpen(true);
+                    }}
+                    title="配置 AI 识别（API Key / 地址 / 模型）"
+                  >
+                    <Icon name="settings" size={15} />
+                    AI 设置
                   </button>
                   <button
                     type="button"

@@ -11,6 +11,8 @@ import {
   clearObsConfig,
   uploadMaterialImageToObs,
 } from './obs.ts';
+import { classifyMaterial } from './ai.ts';
+import { groupCategories, subCategoryLabel } from './categoryTree.ts';
 import { formatPrice, isLowStock } from './storage.ts';
 import { DEFAULT_OBS_OBJECT_KEY } from './types.ts';
 import type { Material, MaterialFormData, OperationLog, StockMode } from './types.ts';
@@ -161,6 +163,7 @@ export function MaterialFormModal({
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [blobPreviewUrl, setBlobPreviewUrl] = useState('');
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isAiIdentifying, setIsAiIdentifying] = useState(false);
   const [inlinePrompt, setInlinePrompt] = useState<'location' | 'project' | null>(null);
 
   useEffect(() => {
@@ -189,6 +192,33 @@ export function MaterialFormModal({
 
     setImageFile(file);
     setBlobPreviewUrl(URL.createObjectURL(file));
+  }
+
+  async function handleAiIdentify() {
+    if (!formData.name.trim()) {
+      alert('请先填写名称，再使用 AI 识别。');
+      return;
+    }
+    setIsAiIdentifying(true);
+    try {
+      const result = await classifyMaterial(
+        { name: formData.name, model: formData.model, spec: formData.parameters || formData.package },
+        categories,
+      );
+      setFormData((prev) => ({
+        ...prev,
+        name: result.name || prev.name,
+        model: result.model || prev.model,
+        category: result.category || prev.category,
+        package: result.package || prev.package,
+        parameters: result.parameters || prev.parameters,
+        supplier: result.supplier || prev.supplier,
+      }));
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'AI 识别失败，请检查网络或 AI 配置。');
+    } finally {
+      setIsAiIdentifying(false);
+    }
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -258,10 +288,14 @@ export function MaterialFormModal({
                   value={formData.category}
                   onChange={(event) => setFormData({ ...formData, category: event.target.value })}
                 >
-                  {categories.map((category) => (
-                    <option key={category} value={category}>
-                      {category}
-                    </option>
+                  {groupCategories(categories).map((group) => (
+                    <optgroup key={group.key || '__ungrouped'} label={group.key || '未分组'}>
+                      {group.items.map((category) => (
+                        <option key={category} value={category}>
+                          {subCategoryLabel(category)}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
@@ -284,6 +318,17 @@ export function MaterialFormModal({
                 onChange={(event) => setFormData({ ...formData, parameters: event.target.value })}
                 placeholder="例如：10K 1% / 3.3V LDO / I2C 温湿度"
               />
+            </div>
+
+            <div className="ai-identify-row">
+              <button
+                type="button"
+                className="ai-identify-button"
+                onClick={() => void handleAiIdentify()}
+                disabled={isAiIdentifying}
+              >
+                ✨ {isAiIdentifying ? 'AI 识别中…' : '用 AI 补全分类 / 型号 / 封装 / 参数'}
+              </button>
             </div>
 
             <div className="form-section-title">库存与位置</div>

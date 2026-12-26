@@ -80,6 +80,9 @@ export const STORAGE_KEYS = {
   theme: 'theme',
   snapshotSavedAt: 'snapshot_saved_at',
   previousSnapshot: 'previous_snapshot',
+  aiApiKey: 'ai_api_key',
+  aiBaseUrl: 'ai_base_url',
+  aiModel: 'ai_model',
 } as const;
 
 export const LEGACY_STORAGE_KEYS = [
@@ -96,6 +99,8 @@ export const OBS_IMAGE_FOLDER = 'warehouse/images';
 export const OBS_IMAGE_URL_PREFIX = 'obs://';
 export const CLOUD_INITIAL_SYNC_TIMEOUT_MS = 3500;
 export const MAX_OPERATION_LOGS = 80;
+export const DEFAULT_AI_BASE_URL = 'https://api.deepseek.com';
+export const DEFAULT_AI_MODEL = 'deepseek-chat';
 
 export const DEFAULT_CATEGORIES = ['电阻', '电容', '电感', '二极管', '三极管', '芯片', '传感器', '连接器', '晶振', '其他'];
 export const DEFAULT_LOCATIONS = ['抽屉 A-1', '抽屉 A-2', '抽屉 B-1', '抽屉 B-2', '盒子 C-1', '盒子 C-2', '架子 D', '其他'];
